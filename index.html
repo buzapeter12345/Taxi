@@ -1,1 +1,1216 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Szeged Taxi - Digitális Taxióra</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Orbitron (digitális kijelzőhöz), JetBrains Mono (nyugtához), Inter (UI-hoz) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet">
+    <!-- FontAwesome ikonok -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        digital: ['Orbitron', 'monospace'],
+                        receipt: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        taxi: {
+                            yellow: '#f5b800',
+                            dark: '#0b0e14',
+                            panel: '#151a24',
+                            screen: '#07090d',
+                            amber: '#ff9d00',
+                            red: '#ff2a2a',
+                            green: '#00e676'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
 
+    <style>
+        /* Egyedi LED / LCD Kijelző effektek és műszerfal stílusok */
+        body {
+            background-color: #0b0e14;
+            color: #e2e8f0;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+        }
+
+        .led-glow-amber {
+            text-shadow: 0 0 12px rgba(255, 157, 0, 0.7), 0 0 24px rgba(255, 157, 0, 0.3);
+        }
+
+        .led-glow-green {
+            text-shadow: 0 0 10px rgba(0, 230, 118, 0.7);
+        }
+
+        .led-glow-red {
+            text-shadow: 0 0 10px rgba(255, 42, 42, 0.7);
+        }
+
+        .led-glow-cyan {
+            text-shadow: 0 0 10px rgba(56, 189, 248, 0.6);
+        }
+
+        .bezel-shadow {
+            box-shadow: 
+                inset 0 2px 10px rgba(0, 0, 0, 0.9),
+                inset 0 0 2px rgba(255, 255, 255, 0.1),
+                0 10px 30px rgba(0, 0, 0, 0.6);
+        }
+
+        .device-chassis {
+            background: linear-gradient(145deg, #1b2230, #111620);
+            box-shadow: 
+                0 20px 50px rgba(0, 0, 0, 0.8),
+                inset 0 1px 1px rgba(255, 255, 255, 0.12);
+        }
+
+        /* Tiszta, csipkézett szélű hőpapír nyugta effekt */
+        .receipt-paper {
+            background: #fdfbf7;
+            color: #1a1a1a;
+            position: relative;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+        }
+        
+        .receipt-paper::before,
+        .receipt-paper::after {
+            content: "";
+            position: absolute;
+            left: 0;
+            right: 0;
+            height: 8px;
+            background-size: 16px 8px;
+        }
+
+        .receipt-paper::before {
+            top: -8px;
+            background-image: radial-gradient(circle at 8px 0, transparent 6px, #fdfbf7 6.5px);
+        }
+
+        .receipt-paper::after {
+            bottom: -8px;
+            background-image: radial-gradient(circle at 8px 8px, transparent 6px, #fdfbf7 6.5px);
+        }
+
+        /* Egyedi csúszka a szimulátorhoz */
+        input[type=range] {
+            -webkit-appearance: none;
+            background: transparent;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 22px;
+            width: 22px;
+            border-radius: 50%;
+            background: #f5b800;
+            cursor: pointer;
+            margin-top: -8px;
+            box-shadow: 0 0 10px rgba(245, 184, 0, 0.6);
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 6px;
+            cursor: pointer;
+            background: #2d3748;
+            border-radius: 4px;
+        }
+
+        /* Gomb lenyomás animáció */
+        .tactile-btn {
+            transition: transform 0.08s ease, box-shadow 0.08s ease;
+        }
+        .tactile-btn:active {
+            transform: scale(0.97) translateY(2px);
+        }
+
+        /* Nyomtatási stílusok */
+        @media print {
+            body * {
+                visibility: hidden;
+            }
+            #receiptModal, #receiptModal * {
+                visibility: visible;
+            }
+            #receiptModal {
+                position: absolute;
+                left: 0;
+                top: 0;
+                width: 100%;
+                background: white !important;
+            }
+            .no-print {
+                display: none !important;
+            }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-between p-2 sm:p-4 md:p-6">
+
+    <!-- Értesítési sáv (Alert helyett) -->
+    <div id="toastNotification" class="fixed top-4 left-1/2 transform -translate-x-1/2 z-50 transition-all duration-300 opacity-0 pointer-events-none">
+        <div class="bg-slate-800 border border-slate-600 text-white px-4 py-2.5 rounded-xl shadow-2xl flex items-center gap-3 text-sm font-medium">
+            <i id="toastIcon" class="fa-solid fa-circle-info text-taxi-yellow"></i>
+            <span id="toastMessage">Üzenet</span>
+        </div>
+    </div>
+
+    <!-- Felső fejléc: Szeged Taxi arculat & GPS / WakeLock státusz -->
+    <header class="w-full max-w-2xl flex flex-wrap items-center justify-between gap-2 mb-3 px-1">
+        <div class="flex items-center gap-2.5">
+            <div class="bg-taxi-yellow text-black font-black px-2.5 py-1 rounded-lg text-sm tracking-wider shadow-md flex items-center gap-1.5">
+                <i class="fa-solid fa-taxi"></i>
+                <span>SZEGED</span>
+            </div>
+            <div>
+                <h1 class="font-bold text-base sm:text-lg text-white leading-tight">DIGITÁLIS TAXIÓRA</h1>
+                <p class="text-[11px] text-slate-400">Hivatalos tarifakalkulátor • GPS &amp; Időalapú mérés</p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+            <!-- Képernyő ébrentartás (Wake Lock) jelző -->
+            <button id="wakeLockBtn" onclick="toggleWakeLock()" title="Képernyő ébrentartása" class="px-2.5 py-1.5 rounded-lg bg-slate-800/80 border border-slate-700 text-xs flex items-center gap-1.5 text-slate-300 hover:bg-slate-700 transition">
+                <i id="wakeLockIcon" class="fa-solid fa-sun text-slate-400"></i>
+                <span class="hidden sm:inline" id="wakeLockText">Képernyő: Auto</span>
+            </button>
+
+            <!-- GPS Státusz indikátor -->
+            <div id="gpsStatusBadge" class="px-2.5 py-1.5 rounded-lg bg-slate-800/90 border border-slate-700 text-xs flex items-center gap-2">
+                <span id="gpsDot" class="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse"></span>
+                <span id="gpsStatusText" class="font-medium text-slate-200">GPS keresése...</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- FŐ TAXIÓRA KÉSZÜLÉKHÁZ -->
+    <main class="w-full max-w-2xl device-chassis rounded-3xl p-4 sm:p-6 border border-slate-700/70">
+        
+        <!-- Felső Státusz LED Sáv (SZABAD / FOGLALT / FIZETÉS) & Aktív Tarifa jelző -->
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4 pb-3 border-b border-slate-800">
+            <!-- Üzemmód jelzőfények -->
+            <div class="flex items-center gap-2 bg-black/50 p-1.5 rounded-xl border border-slate-800/80">
+                <div id="badgeFree" class="px-3 py-1 rounded-lg text-xs font-bold tracking-wider transition-all bg-emerald-500/20 text-emerald-400 border border-emerald-500/50 led-glow-green">
+                    SZABAD
+                </div>
+                <div id="badgeHired" class="px-3 py-1 rounded-lg text-xs font-bold tracking-wider transition-all text-slate-600 border border-transparent">
+                    FOGLALT
+                </div>
+                <div id="badgeStopped" class="px-3 py-1 rounded-lg text-xs font-bold tracking-wider transition-all text-slate-600 border border-transparent">
+                    FIZETÉS
+                </div>
+            </div>
+
+            <!-- Aktív számlálási mód (KM-DÍJ vs PERCDÍJ) -->
+            <div class="flex items-center gap-2 bg-black/50 px-3 py-1.5 rounded-xl border border-slate-800/80">
+                <span class="text-[11px] text-slate-400 uppercase font-semibold">Mérés:</span>
+                <span id="billingModeBadge" class="text-xs font-digital font-bold text-slate-500">
+                    KÉSZENLÉT
+                </span>
+            </div>
+        </div>
+
+        <!-- FŐ DIGITÁLIS KIJELZŐ (LCD / LED PANEL) -->
+        <div class="bg-taxi-screen rounded-2xl p-4 sm:p-6 bezel-shadow border border-slate-800 mb-5 relative overflow-hidden">
+            <!-- Háttér finom rács textúra -->
+            <div class="absolute inset-0 opacity-5 pointer-events-none" style="background-image: radial-gradient(#ffffff 1px, transparent 1px); background-size: 12px 12px;"></div>
+
+            <!-- Viteldíj kijelző -->
+            <div class="flex flex-col items-end justify-between mb-6">
+                <div class="w-full flex items-center justify-between text-xs text-slate-400 mb-1">
+                    <span class="uppercase tracking-widest font-semibold flex items-center gap-1.5">
+                        <i class="fa-solid fa-coins text-taxi-amber"></i> VITELDÍJ (TARIFA 1 - SZEGED)
+                    </span>
+                    <span id="tariffSummaryLabel" class="font-mono text-[11px] text-slate-500">
+                        1100 Ft + 480 Ft/km + 120 Ft/p
+                    </span>
+                </div>
+                
+                <div class="w-full flex items-baseline justify-end gap-2 sm:gap-3 my-1">
+                    <span id="fareDisplay" class="font-digital font-black text-5xl sm:text-7xl tracking-tight text-taxi-amber led-glow-amber transition-all">
+                        0
+                    </span>
+                    <span class="font-digital font-bold text-xl sm:text-2xl text-amber-500/80">Ft</span>
+                </div>
+            </div>
+
+            <!-- Másodlagos telemetria adatok (Távolság, Idő, Sebesség) -->
+            <div class="grid grid-cols-3 gap-2 sm:gap-4 pt-4 border-t border-slate-800/90">
+                <!-- Megtett távolság -->
+                <div class="bg-slate-900/70 rounded-xl p-2.5 sm:p-3 border border-slate-800/80 flex flex-col justify-between">
+                    <span class="text-[10px] sm:text-xs text-slate-400 uppercase font-semibold tracking-wider flex items-center gap-1">
+                        <i class="fa-solid fa-route text-sky-400"></i> Távolság
+                    </span>
+                    <div class="mt-1 flex items-baseline gap-1">
+                        <span id="distanceDisplay" class="font-digital font-bold text-xl sm:text-2xl text-sky-400 led-glow-cyan">0.00</span>
+                        <span class="text-xs text-slate-400 font-mono">km</span>
+                    </div>
+                </div>
+
+                <!-- Eltelt idő -->
+                <div class="bg-slate-900/70 rounded-xl p-2.5 sm:p-3 border border-slate-800/80 flex flex-col justify-between">
+                    <span class="text-[10px] sm:text-xs text-slate-400 uppercase font-semibold tracking-wider flex items-center gap-1">
+                        <i class="fa-regular fa-clock text-emerald-400"></i> Idő
+                    </span>
+                    <div class="mt-1 flex items-baseline">
+                        <span id="timeDisplay" class="font-digital font-bold text-lg sm:text-2xl text-emerald-400 led-glow-green">00:00:00</span>
+                    </div>
+                </div>
+
+                <!-- Aktuális sebesség -->
+                <div class="bg-slate-900/70 rounded-xl p-2.5 sm:p-3 border border-slate-800/80 flex flex-col justify-between">
+                    <span class="text-[10px] sm:text-xs text-slate-400 uppercase font-semibold tracking-wider flex items-center gap-1">
+                        <i class="fa-solid fa-gauge-high text-amber-400"></i> Sebesség
+                    </span>
+                    <div class="mt-1 flex items-baseline gap-1">
+                        <span id="speedDisplay" class="font-digital font-bold text-xl sm:text-2xl text-white">0</span>
+                        <span class="text-xs text-slate-400 font-mono">km/h</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Részletes számláló sáv (Mennyit tett ki a km és mennyit a várakozás) -->
+            <div class="mt-3 pt-2.5 border-t border-slate-800/60 flex flex-wrap items-center justify-between text-[11px] font-mono text-slate-400 gap-2">
+                <div>Alapdíj: <span id="subBaseFare" class="text-slate-200">0 Ft</span></div>
+                <div>Útdíj (<span id="subDistKm">0.00</span> km): <span id="subDistFare" class="text-sky-300">0 Ft</span></div>
+                <div>Várakozás (<span id="subWaitMin">00:00</span>): <span id="subWaitFare" class="text-amber-300">0 Ft</span></div>
+            </div>
+        </div>
+
+        <!-- FŐ VEZÉRLŐGOMBOK (Hardveres műszerfal gombok) -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5">
+            <!-- INDÍTÁS / FOGLALT -->
+            <button id="btnStart" onclick="startRide()" class="tactile-btn py-3.5 px-4 rounded-2xl font-bold text-sm sm:text-base flex items-center justify-center gap-2 bg-gradient-to-b from-emerald-500 to-emerald-700 text-white shadow-lg shadow-emerald-950/50 border border-emerald-400/30 hover:brightness-110 disabled:opacity-40 disabled:pointer-events-none">
+                <i class="fa-solid fa-play"></i>
+                <span>FUVAR INDÍTÁSA</span>
+            </button>
+
+            <!-- MEGÁLLÍTÁS / FIZETÉS -->
+            <button id="btnStop" onclick="stopRide()" disabled class="tactile-btn py-3.5 px-4 rounded-2xl font-bold text-sm sm:text-base flex items-center justify-center gap-2 bg-gradient-to-b from-rose-500 to-rose-700 text-white shadow-lg shadow-rose-950/50 border border-rose-400/30 hover:brightness-110 disabled:opacity-40 disabled:pointer-events-none">
+                <i class="fa-solid fa-stop"></i>
+                <span>FIZETÉS / VÉGE</span>
+            </button>
+
+            <!-- TÖRLÉS / ÚJ FUVAR -->
+            <button id="btnReset" onclick="resetMeter()" class="tactile-btn py-3.5 px-4 rounded-2xl font-bold text-sm sm:text-base flex items-center justify-center gap-2 bg-gradient-to-b from-slate-700 to-slate-800 text-slate-200 shadow-lg border border-slate-600/50 hover:bg-slate-700">
+                <i class="fa-solid fa-rotate-left"></i>
+                <span>SZABAD / TÖRLÉS</span>
+            </button>
+        </div>
+
+        <!-- SZIMULÁTOR / TESZT MÓD PANEL -->
+        <div class="bg-slate-900/90 rounded-2xl p-3.5 sm:p-4 border border-amber-500/30 mb-4">
+            <div class="flex items-center justify-between mb-2">
+                <div class="flex items-center gap-2">
+                    <span class="bg-amber-500/20 text-amber-400 p-1.5 rounded-lg text-xs">
+                        <i class="fa-solid fa-flask"></i>
+                    </span>
+                    <div>
+                        <h3 class="text-xs sm:text-sm font-bold text-white">GPS Szimulátor / Teszt Mód</h3>
+                        <p class="text-[11px] text-slate-400">Próbáld ki asztali gépen GPS mozgás nélkül</p>
+                    </div>
+                </div>
+                
+                <!-- Szimulátor kapcsoló -->
+                <label class="relative inline-flex items-center cursor-pointer">
+                    <input type="checkbox" id="simToggle" class="sr-only peer" onchange="toggleSimulator()">
+                    <div class="w-11 h-6 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-taxi-yellow"></div>
+                </label>
+            </div>
+
+            <!-- Szimulátor vezérlők (akkor aktív, ha be van kapcsolva) -->
+            <div id="simControls" class="hidden pt-3 mt-2 border-t border-slate-800 space-y-3">
+                <div class="flex items-center justify-between text-xs">
+                    <span class="text-slate-300 font-medium">Szimulált sebesség:</span>
+                    <span class="font-digital font-bold text-taxi-yellow text-sm"><span id="simSpeedVal">0</span> km/h</span>
+                </div>
+                
+                <input type="range" id="simSpeedSlider" min="0" max="90" value="0" step="1" oninput="updateSimSpeed(this.value)" class="w-full">
+                
+                <div class="grid grid-cols-4 gap-1.5 pt-1">
+                    <button onclick="setPresetSimSpeed(0)" class="py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-medium text-amber-300 border border-slate-700">
+                        0 km/h<br><span class="text-[9px] text-slate-400">(Dugó/Vár.)</span>
+                    </button>
+                    <button onclick="setPresetSimSpeed(12)" class="py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-medium text-amber-300 border border-slate-700">
+                        12 km/h<br><span class="text-[9px] text-slate-400">(Percdíj)</span>
+                    </button>
+                    <button onclick="setPresetSimSpeed(45)" class="py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-medium text-sky-300 border border-slate-700">
+                        45 km/h<br><span class="text-[9px] text-slate-400">(Város)</span>
+                    </button>
+                    <button onclick="setPresetSimSpeed(75)" class="py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-medium text-sky-300 border border-slate-700">
+                        75 km/h<br><span class="text-[9px] text-slate-400">(Elkerülő)</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- ALSÓ ESZKÖZTÁR: Tarifa Beállítások & Korábbi Fuvarok -->
+        <div class="grid grid-cols-2 gap-3">
+            <button onclick="openSettingsModal()" class="py-2.5 px-3 rounded-xl bg-slate-800/80 hover:bg-slate-800 border border-slate-700 text-xs sm:text-sm font-medium text-slate-200 flex items-center justify-center gap-2 transition">
+                <i class="fa-solid fa-sliders text-taxi-yellow"></i>
+                <span>Szegedi Tarifák</span>
+            </button>
+            <button onclick="openHistoryModal()" class="py-2.5 px-3 rounded-xl bg-slate-800/80 hover:bg-slate-800 border border-slate-700 text-xs sm:text-sm font-medium text-slate-200 flex items-center justify-center gap-2 transition">
+                <i class="fa-solid fa-receipt text-sky-400"></i>
+                <span>Fuvarnapló (<span id="historyCount">0</span>)</span>
+            </button>
+        </div>
+
+    </main>
+
+    <!-- Lábléc GPS koordináta diagnosztikával -->
+    <footer class="w-full max-w-2xl mt-3 px-2 flex flex-col sm:flex-row items-center justify-between text-[11px] text-slate-500 gap-1">
+        <div id="gpsCoordsDisplay">Koordináta: Várakozás GPS jelre...</div>
+        <div>Pontosság: <span id="gpsAccuracyDisplay">-</span> | Átváltás: <span id="thresholdFooter">15</span> km/h</div>
+    </footer>
+
+
+    <!-- ==================== MODÁLIS ABLAKOK ==================== -->
+
+    <!-- 1. DIGITÁLIS NYUGTA / FUVARÖSSZESÍTŐ MODAL -->
+    <div id="receiptModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-40 hidden flex items-center justify-center p-4 overflow-y-auto">
+        <div class="w-full max-w-sm my-auto">
+            <!-- Nyugta papír -->
+            <div class="receipt-paper rounded-sm p-6 font-receipt text-xs sm:text-sm">
+                <div class="text-center border-b-2 border-dashed border-neutral-400 pb-4 mb-4">
+                    <div class="font-bold text-lg tracking-wider">SZEGED TAXI</div>
+                    <div class="text-[11px] text-neutral-600">SZEMÉLYSZÁLLÍTÁSI NYUGTA</div>
+                    <div class="text-[11px] text-neutral-600 mt-1">6720 Szeged, Széchenyi tér</div>
+                    <div class="text-[11px] text-neutral-500 mt-1" id="recDate">2026.12.05. 04:46</div>
+                </div>
+
+                <div class="space-y-2 border-b border-dashed border-neutral-400 pb-4 mb-4">
+                    <div class="flex justify-between">
+                        <span class="text-neutral-600">Fuvar azonosító:</span>
+                        <span class="font-bold" id="recId">#SZG-001</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-neutral-600">Indulás ideje:</span>
+                        <span id="recStartTime">04:30:00</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-neutral-600">Érkezés ideje:</span>
+                        <span id="recEndTime">04:45:12</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-neutral-600">Összes időtartam:</span>
+                        <span id="recDuration">00:15:12</span>
+                    </div>
+                </div>
+
+                <!-- Tételek részletezése -->
+                <div class="space-y-2.5 border-b-2 border-dashed border-neutral-400 pb-4 mb-4">
+                    <div class="flex justify-between">
+                        <span>Alapdíj (1x)</span>
+                        <span class="font-bold" id="recBaseFare">1 100 Ft</span>
+                    </div>
+                    <div>
+                        <div class="flex justify-between">
+                            <span>Távolsági díj</span>
+                            <span class="font-bold" id="recDistFare">2 400 Ft</span>
+                        </div>
+                        <div class="text-[11px] text-neutral-500" id="recDistDetail">
+                            5.00 km × 480 Ft/km
+                        </div>
+                    </div>
+                    <div>
+                        <div class="flex justify-between">
+                            <span>Várakozási / percdíj</span>
+                            <span class="font-bold" id="recWaitFare">360 Ft</span>
+                        </div>
+                        <div class="text-[11px] text-neutral-500" id="recWaitDetail">
+                            3.0 perc × 120 Ft/perc
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Végösszeg -->
+                <div class="flex justify-between items-baseline text-base sm:text-lg font-bold mb-4">
+                    <span>FIZETENDŐ ÖSSZEG:</span>
+                    <span class="text-xl" id="recTotalFare">3 860 Ft</span>
+                </div>
+
+                <div class="text-center text-[11px] text-neutral-600 pt-2 border-t border-neutral-300">
+                    <p>Köszönjük, hogy a Szeged Taxit választotta!</p>
+                    <p class="mt-0.5">Az összeg az ÁFA-t tartalmazza.</p>
+                </div>
+            </div>
+
+            <!-- Nyugta műveleti gombok -->
+            <div class="mt-5 grid grid-cols-2 gap-3 no-print">
+                <button onclick="window.print()" class="py-3 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-semibold text-sm flex items-center justify-center gap-2 border border-slate-600">
+                    <i class="fa-solid fa-print"></i> Nyomtatás
+                </button>
+                <button onclick="closeReceiptModal()" class="py-3 px-4 rounded-xl bg-taxi-yellow hover:brightness-110 text-black font-bold text-sm flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-check"></i> Rendben
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 2. TARIFA BEÁLLÍTÁSOK MODAL -->
+    <div id="settingsModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-40 hidden flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-md p-5 sm:p-6 shadow-2xl">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-3 mb-4">
+                <h2 class="text-lg font-bold text-white flex items-center gap-2">
+                    <i class="fa-solid fa-sliders text-taxi-yellow"></i> Szegedi Taxi Tarifák
+                </h2>
+                <button onclick="closeSettingsModal()" class="text-slate-400 hover:text-white p-1">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+
+            <div class="space-y-4 text-sm">
+                <div>
+                    <label class="block text-slate-300 font-medium mb-1">Alapdíj (Ft)</label>
+                    <input type="number" id="setBaseFare" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white font-mono focus:outline-none focus:border-taxi-yellow">
+                </div>
+
+                <div>
+                    <label class="block text-slate-300 font-medium mb-1">Kilométerdíj (Ft / km)</label>
+                    <input type="number" id="setKmRate" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white font-mono focus:outline-none focus:border-taxi-yellow">
+                </div>
+
+                <div>
+                    <label class="block text-slate-300 font-medium mb-1">Várakozási / percdíj (Ft / perc)</label>
+                    <input type="number" id="setMinRate" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white font-mono focus:outline-none focus:border-taxi-yellow">
+                </div>
+
+                <div>
+                    <label class="block text-slate-300 font-medium mb-1">Átváltási sebesség küszöb (km/h)</label>
+                    <input type="number" id="setSpeedThreshold" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white font-mono focus:outline-none focus:border-taxi-yellow">
+                    <p class="text-[11px] text-slate-400 mt-1">E sebesség alatt percdíjat, felette kilométerdíjat számol az óra (alapértelmezett: 15 km/h).</p>
+                </div>
+            </div>
+
+            <div class="mt-6 flex items-center justify-between gap-3 pt-4 border-t border-slate-800">
+                <button onclick="restoreDefaultTariffs()" class="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-300 border border-slate-700">
+                    Alapértelmezett (Szeged)
+                </button>
+                <button onclick="saveTariffs()" class="py-2.5 px-5 rounded-xl bg-taxi-yellow hover:brightness-110 text-black font-bold text-sm">
+                    Mentés
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 3. FUVARNAPLÓ (ELŐZMÉNYEK) MODAL -->
+    <div id="historyModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-40 hidden flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-lg p-5 sm:p-6 shadow-2xl max-h-[85vh] flex flex-col">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-3 mb-4">
+                <h2 class="text-lg font-bold text-white flex items-center gap-2">
+                    <i class="fa-solid fa-clock-rotate-left text-sky-400"></i> Korábbi Fuvarok
+                </h2>
+                <button onclick="closeHistoryModal()" class="text-slate-400 hover:text-white p-1">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+
+            <div id="historyList" class="flex-1 overflow-y-auto space-y-2.5 pr-1">
+                <!-- Ide töltődnek be a mentett fuvarok -->
+            </div>
+
+            <div class="mt-4 pt-3 border-t border-slate-800 flex justify-between items-center">
+                <button onclick="clearHistory()" class="text-xs text-rose-400 hover:text-rose-300 font-medium flex items-center gap-1">
+                    <i class="fa-solid fa-trash"></i> Napló törlése
+                </button>
+                <button onclick="closeHistoryModal()" class="py-2 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-sm font-medium">
+                    Bezárás
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * SZEGEDI DIGITÁLIS TAXIÓRA - ALKALMAZÁS LOGIKA
+         * Valós GPS mérés (Haversine) + Sebesség alapú tarifa átváltás + Szimulátor mód
+         */
+
+        // Alapértelmezett Szegedi Taxi Tarifák
+        const DEFAULT_TARIFFS = {
+            baseFare: 1100,        // Alapdíj (Ft)
+            kmRate: 480,           // Kilométerdíj (Ft/km)
+            minRate: 120,          // Várakozási / percdíj (Ft/perc)
+            speedThreshold: 15     // Átváltási sebesség küszöb (km/h)
+        };
+
+        // Alkalmazás állapot (State)
+        let state = {
+            status: 'FREE',        // 'FREE' | 'HIRED' | 'STOPPED'
+            tariffs: { ...DEFAULT_TARIFFS },
+            
+            // Mérési adatok az aktuális fuvarhoz
+            startTime: null,
+            endTime: null,
+            elapsedSeconds: 0,
+            waitSeconds: 0,        // Eltöltött idő a küszöbsebesség alatt (mp)
+            distanceKm: 0,         // Megtett távolság (km)
+            currentSpeedKmh: 0,    // Aktuális sebesség (km/h)
+            
+            // Kiszámolt díjtételek
+            distFare: 0,
+            waitFare: 0,
+            totalFare: 0,
+
+            // GPS követés adatai
+            gpsWatchId: null,
+            lastPosition: null,    // { lat, lon, timestamp }
+            gpsActive: false,
+            gpsAccuracy: null,
+
+            // Szimulátor adatok
+            isSimulated: false,
+            simSpeedKmh: 0,
+
+            // WakeLock
+            wakeLock: null
+        };
+
+        let mainTimerInterval = null;
+        let rideHistory = [];
+
+        // ==================== INICIALIZÁLÁS ====================
+        window.addEventListener('DOMContentLoaded', () => {
+            loadSettings();
+            loadHistory();
+            updateTariffLabels();
+            updateDisplay();
+            initGPS();
+        });
+
+        // ==================== BEÁLLÍTÁSOK KEZELÉSE ====================
+        function loadSettings() {
+            const saved = localStorage.getItem('szeged_taxi_tariffs');
+            if (saved) {
+                try {
+                    state.tariffs = { ...DEFAULT_TARIFFS, ...JSON.parse(saved) };
+                } catch (e) {
+                    state.tariffs = { ...DEFAULT_TARIFFS };
+                }
+            }
+        }
+
+        function saveTariffs() {
+            const base = parseInt(document.getElementById('setBaseFare').value) || 0;
+            const km = parseInt(document.getElementById('setKmRate').value) || 0;
+            const min = parseInt(document.getElementById('setMinRate').value) || 0;
+            const thresh = parseInt(document.getElementById('setSpeedThreshold').value) || 15;
+
+            state.tariffs = {
+                baseFare: Math.max(0, base),
+                kmRate: Math.max(0, km),
+                minRate: Math.max(0, min),
+                speedThreshold: Math.max(1, thresh)
+            };
+
+            localStorage.setItem('szeged_taxi_tariffs', JSON.stringify(state.tariffs));
+            updateTariffLabels();
+            recalculateFare();
+            updateDisplay();
+            closeSettingsModal();
+            showToast('Szegedi tarifák sikeresen mentve!', 'success');
+        }
+
+        function restoreDefaultTariffs() {
+            document.getElementById('setBaseFare').value = DEFAULT_TARIFFS.baseFare;
+            document.getElementById('setKmRate').value = DEFAULT_TARIFFS.kmRate;
+            document.getElementById('setMinRate').value = DEFAULT_TARIFFS.minRate;
+            document.getElementById('setSpeedThreshold').value = DEFAULT_TARIFFS.speedThreshold;
+            showToast('Alapértelmezett szegedi tarifák visszaállítva (nyomj Mentést).', 'info');
+        }
+
+        function updateTariffLabels() {
+            const t = state.tariffs;
+            document.getElementById('tariffSummaryLabel').textContent = 
+                `${t.baseFare} Ft + ${t.kmRate} Ft/km + ${t.minRate} Ft/p`;
+            document.getElementById('thresholdFooter').textContent = t.speedThreshold;
+        }
+
+        // ==================== GPS ÉS HAVERSINE TÁVOLSÁGSZÁMÍTÁS ====================
+        function initGPS() {
+            if (!('geolocation' in navigator)) {
+                setGPSStatus('error', 'GPS nem támogatott');
+                return;
+            }
+
+            setGPSStatus('searching', 'GPS jel keresése...');
+
+            const options = {
+                enableHighAccuracy: true,
+                timeout: 15000,
+                maximumAge: 0
+            };
+
+            state.gpsWatchId = navigator.geolocation.watchPosition(
+                handleGPSSuccess,
+                handleGPSError,
+                options
+            );
+        }
+
+        function handleGPSSuccess(position) {
+            const { latitude, longitude, speed, accuracy } = position.coords;
+            const timestamp = position.timestamp;
+
+            state.gpsActive = true;
+            state.gpsAccuracy = Math.round(accuracy);
+            setGPSStatus('active', `Aktív GPS (±${state.gpsAccuracy}m)`);
+
+            // Koordináták kiírása a láblécbe
+            document.getElementById('gpsCoordsDisplay').textContent = 
+                `Szeged GPS: ${latitude.toFixed(5)}° É, ${longitude.toFixed(5)}° K`;
+            document.getElementById('gpsAccuracyDisplay').textContent = `±${state.gpsAccuracy} m`;
+
+            // Ha szimulátor mód aktív, a valós GPS koordinátákat nem használjuk a viteldíjhoz
+            if (state.isSimulated) return;
+
+            // Pontossági szűrő: ha túl rossz a GPS jel (> 60m), nem mérünk távolságot, hogy ne ugráljon az óra álló helyzetben
+            if (accuracy > 60) {
+                state.lastPosition = { lat: latitude, lon: longitude, timestamp };
+                return;
+            }
+
+            if (state.lastPosition) {
+                const distKm = calculateHaversineKm(
+                    state.lastPosition.lat,
+                    state.lastPosition.lon,
+                    latitude,
+                    longitude
+                );
+
+                const timeDiffSec = (timestamp - state.lastPosition.timestamp) / 1000;
+
+                // Sebesség meghatározása (ha a GPS szenzor ad valós sebességet m/s-ban, azt használjuk, különben számoljuk)
+                let calculatedSpeedKmh = 0;
+                if (speed !== null && !isNaN(speed) && speed >= 0) {
+                    calculatedSpeedKmh = speed * 3.6;
+                } else if (timeDiffSec > 0) {
+                    calculatedSpeedKmh = (distKm / (timeDiffSec / 3600));
+                }
+
+                // GPS zaj szűrés: csak akkor fogadjuk el az elmozdulást, ha legalább 3 métert mozdult
+                // és a számított sebesség reális (< 180 km/h)
+                const distMeters = distKm * 1000;
+                if (distMeters >= 3 && calculatedSpeedKmh < 180) {
+                    state.currentSpeedKmh = calculatedSpeedKmh;
+
+                    // Ha FOGLALT állapotban vagyunk és a sebesség meghaladja a küszöböt, hozzáadjuk a megtett km-t
+                    if (state.status === 'HIRED') {
+                        if (state.currentSpeedKmh >= state.tariffs.speedThreshold) {
+                            state.distanceKm += distKm;
+                            recalculateFare();
+                        }
+                    }
+
+                    state.lastPosition = { lat: latitude, lon: longitude, timestamp };
+                } else {
+                    // Ha nem mozdult eleget, 0-ra vesszük a sebességet (áll a jármű)
+                    if (timeDiffSec > 3) {
+                        state.currentSpeedKmh = 0;
+                    }
+                }
+            } else {
+                state.lastPosition = { lat: latitude, lon: longitude, timestamp };
+            }
+
+            updateDisplay();
+        }
+
+        function handleGPSError(error) {
+            state.gpsActive = false;
+            let msg = 'GPS hiba';
+            switch (error.code) {
+                case error.PERMISSION_DENIED:
+                    msg = 'GPS engedély megtagadva';
+                    break;
+                case error.POSITION_UNAVAILABLE:
+                    msg = 'GPS jel nem elérhető';
+                    break;
+                case error.TIMEOUT:
+                    msg = 'GPS időtúllépés';
+                    break;
+            }
+            setGPSStatus('error', msg);
+            if (!state.isSimulated) {
+                showToast(`${msg}. Használd a Szimulátor módot teszteléshez!`, 'warning');
+            }
+        }
+
+        function setGPSStatus(type, text) {
+            const dot = document.getElementById('gpsDot');
+            const label = document.getElementById('gpsStatusText');
+            label.textContent = text;
+
+            dot.className = 'w-2.5 h-2.5 rounded-full ';
+            if (type === 'active') {
+                dot.className += 'bg-emerald-400 shadow-[0_0_8px_#34d399]';
+            } else if (type === 'searching') {
+                dot.className += 'bg-amber-400 animate-pulse';
+            } else {
+                dot.className += 'bg-rose-500';
+            }
+        }
+
+        /**
+         * Haversine-formula: Két földrajzi koordináta közötti távolság kilométerben
+         */
+        function calculateHaversineKm(lat1, lon1, lat2, lon2) {
+            const R = 6371; // Föld sugara km-ben
+            const dLat = (lat2 - lat1) * Math.PI / 180;
+            const dLon = (lon2 - lon1) * Math.PI / 180;
+            const a = 
+                Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+                Math.sin(dLon / 2) * Math.sin(dLon / 2);
+            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+            return R * c;
+        }
+
+        // ==================== TAXIÓRA VEZÉRLÉS (SZABAD / FOGLALT / FIZETÉS) ====================
+        function startRide() {
+            if (state.status === 'HIRED') return;
+
+            // Ha előző fuvar lezárásából indulunk, nullázzuk az adatokat
+            state.status = 'HIRED';
+            state.startTime = new Date();
+            state.endTime = null;
+            state.elapsedSeconds = 0;
+            state.waitSeconds = 0;
+            state.distanceKm = 0;
+            state.distFare = 0;
+            state.waitFare = 0;
+            state.totalFare = state.tariffs.baseFare;
+
+            // Gombok állapotának frissítése
+            document.getElementById('btnStart').disabled = true;
+            document.getElementById('btnStop').disabled = false;
+
+            // Másodpercenkénti időzítő indítása
+            if (mainTimerInterval) clearInterval(mainTimerInterval);
+            mainTimerInterval = setInterval(tickSecond, 1000);
+
+            updateStatusBadges();
+            updateDisplay();
+            showToast('Fuvar elindítva! Alapdíj felszámítva.', 'success');
+        }
+
+        function stopRide() {
+            if (state.status !== 'HIRED') return;
+
+            state.status = 'STOPPED';
+            state.endTime = new Date();
+            if (mainTimerInterval) {
+                clearInterval(mainTimerInterval);
+                mainTimerInterval = null;
+            }
+
+            document.getElementById('btnStart').disabled = true;
+            document.getElementById('btnStop').disabled = true;
+
+            recalculateFare();
+            updateStatusBadges();
+            updateDisplay();
+
+            // Fuvar mentése az előzményekbe és nyugta megjelenítése
+            const rideRecord = saveRideToHistory();
+            showReceiptModal(rideRecord);
+        }
+
+        function resetMeter() {
+            if (state.status === 'HIRED') {
+                showToast('Előbb állítsd le a fuvart a "FIZETÉS / VÉGE" gombbal!', 'warning');
+                return;
+            }
+
+            state.status = 'FREE';
+            state.startTime = null;
+            state.endTime = null;
+            state.elapsedSeconds = 0;
+            state.waitSeconds = 0;
+            state.distanceKm = 0;
+            state.distFare = 0;
+            state.waitFare = 0;
+            state.totalFare = 0;
+
+            if (!state.isSimulated && !state.gpsActive) {
+                state.currentSpeedKmh = 0;
+            }
+
+            document.getElementById('btnStart').disabled = false;
+            document.getElementById('btnStop').disabled = true;
+
+            updateStatusBadges();
+            updateDisplay();
+            showToast('Taxióra alaphelyzetben (SZABAD).', 'info');
+        }
+
+        /**
+         * Másodpercenként lefutó taxióra logika (Szimuláció + Várakozási idő mérés)
+         */
+        function tickSecond() {
+            if (state.status !== 'HIRED') return;
+
+            state.elapsedSeconds++;
+
+            // Ha szimulátor módban vagyunk, a szimulált sebesség alapján növeljük a megtett km-t
+            if (state.isSimulated) {
+                state.currentSpeedKmh = state.simSpeedKmh;
+                if (state.currentSpeedKmh >= state.tariffs.speedThreshold) {
+                    // km/h átváltása km/másodpercre
+                    const kmThisSecond = state.currentSpeedKmh / 3600;
+                    state.distanceKm += kmThisSecond;
+                }
+            }
+
+            // Valós taxióra átváltási logika:
+            // Ha a sebesség a küszöbérték (pl. 15 km/h) ALATT van -> Várakozási / percdíj ketyeg!
+            if (state.currentSpeedKmh < state.tariffs.speedThreshold) {
+                state.waitSeconds++;
+            }
+
+            recalculateFare();
+            updateDisplay();
+        }
+
+        /**
+         * Viteldíj újraszámolása a szegedi tarifák alapján
+         */
+        function recalculateFare() {
+            if (state.status === 'FREE') {
+                state.totalFare = 0;
+                state.distFare = 0;
+                state.waitFare = 0;
+                return;
+            }
+
+            const t = state.tariffs;
+            state.distFare = state.distanceKm * t.kmRate;
+            state.waitFare = (state.waitSeconds / 60) * t.minRate;
+
+            // Magyarországi taxióra kerekítés (általában 5 vagy 10 Ft-ra kerekítve)
+            const rawTotal = t.baseFare + state.distFare + state.waitFare;
+            state.totalFare = Math.round(rawTotal / 5) * 5;
+        }
+
+        // ==================== KIJELZŐ FRISSÍTÉSE ====================
+        function updateStatusBadges() {
+            const bFree = document.getElementById('badgeFree');
+            const bHired = document.getElementById('badgeHired');
+            const bStopped = document.getElementById('badgeStopped');
+
+            const inactiveClass = 'px-3 py-1 rounded-lg text-xs font-bold tracking-wider transition-all text-slate-600 border border-transparent';
+
+            bFree.className = inactiveClass;
+            bHired.className = inactiveClass;
+            bStopped.className = inactiveClass;
+
+            if (state.status === 'FREE') {
+                bFree.className = 'px-3 py-1 rounded-lg text-xs font-bold tracking-wider transition-all bg-emerald-500/20 text-emerald-400 border border-emerald-500/50 led-glow-green';
+            } else if (state.status === 'HIRED') {
+                bHired.className = 'px-3 py-1 rounded-lg text-xs font-bold tracking-wider transition-all bg-rose-500/20 text-rose-400 border border-rose-500/50 led-glow-red';
+            } else if (state.status === 'STOPPED') {
+                bStopped.className = 'px-3 py-1 rounded-lg text-xs font-bold tracking-wider transition-all bg-amber-500/20 text-amber-400 border border-amber-500/50 led-glow-amber';
+            }
+        }
+
+        function updateDisplay() {
+            // Fő viteldíj
+            document.getElementById('fareDisplay').textContent = 
+                state.totalFare.toLocaleString('hu-HU');
+
+            // Megtett távolság
+            document.getElementById('distanceDisplay').textContent = 
+                state.distanceKm.toFixed(2);
+
+            // Eltelt idő (ÓÓ:PP:MP)
+            document.getElementById('timeDisplay').textContent = 
+                formatDuration(state.elapsedSeconds);
+
+            // Aktuális sebesség
+            document.getElementById('speedDisplay').textContent = 
+                Math.round(state.currentSpeedKmh);
+
+            // Aktív tarifa mód kijelzése (KM-DÍJ vs PERCDÍJ)
+            const modeBadge = document.getElementById('billingModeBadge');
+            if (state.status === 'FREE') {
+                modeBadge.textContent = 'KÉSZENLÉT';
+                modeBadge.className = 'text-xs font-digital font-bold text-slate-500';
+            } else if (state.status === 'STOPPED') {
+                modeBadge.textContent = 'LEZÁRVA';
+                modeBadge.className = 'text-xs font-digital font-bold text-amber-400';
+            } else {
+                if (state.currentSpeedKmh >= state.tariffs.speedThreshold) {
+                    modeBadge.textContent = 'KM-DÍJ AKTÍV';
+                    modeBadge.className = 'text-xs font-digital font-bold text-sky-400 led-glow-cyan';
+                } else {
+                    modeBadge.textContent = 'PERCDÍJ (VÁRAKOZÁS)';
+                    modeBadge.className = 'text-xs font-digital font-bold text-amber-400 led-glow-amber';
+                }
+            }
+
+            // Alsó részletező sáv
+            document.getElementById('subBaseFare').textContent = 
+                state.status === 'FREE' ? '0 Ft' : `${state.tariffs.baseFare} Ft`;
+            document.getElementById('subDistKm').textContent = state.distanceKm.toFixed(2);
+            document.getElementById('subDistFare').textContent = `${Math.round(state.distFare)} Ft`;
+            document.getElementById('subWaitMin').textContent = formatShortDuration(state.waitSeconds);
+            document.getElementById('subWaitFare').textContent = `${Math.round(state.waitFare)} Ft`;
+        }
+
+        // ==================== SZIMULÁTOR MÓD ====================
+        function toggleSimulator() {
+            const isChecked = document.getElementById('simToggle').checked;
+            state.isSimulated = isChecked;
+            const controls = document.getElementById('simControls');
+
+            if (isChecked) {
+                controls.classList.remove('hidden');
+                state.currentSpeedKmh = state.simSpeedKmh;
+                setGPSStatus('active', 'SZIMULÁTOR MÓD AKTÍV');
+                showToast('Szimulátor mód bekapcsolva! Állítsd a sebességet a csúszkával.', 'info');
+            } else {
+                controls.classList.add('hidden');
+                state.currentSpeedKmh = 0;
+                if (state.gpsActive) {
+                    setGPSStatus('active', `Aktív GPS (±${state.gpsAccuracy}m)`);
+                } else {
+                    setGPSStatus('searching', 'GPS jel keresése...');
+                }
+                showToast('Szimulátor kikapcsolva, visszatérés valós GPS-hez.', 'info');
+            }
+            updateDisplay();
+        }
+
+        function updateSimSpeed(val) {
+            const speed = parseInt(val) || 0;
+            state.simSpeedKmh = speed;
+            document.getElementById('simSpeedVal').textContent = speed;
+            if (state.isSimulated) {
+                state.currentSpeedKmh = speed;
+                updateDisplay();
+            }
+        }
+
+        function setPresetSimSpeed(speed) {
+            document.getElementById('simSpeedSlider').value = speed;
+            updateSimSpeed(speed);
+        }
+
+        // ==================== NYUGTA ÉS FUVARNAPLÓ ====================
+        function saveRideToHistory() {
+            const record = {
+                id: 'SZG-' + Math.floor(1000 + Math.random() * 9000),
+                date: new Date().toLocaleDateString('hu-HU'),
+                startTime: state.startTime ? state.startTime.toLocaleTimeString('hu-HU') : '-',
+                endTime: state.endTime ? state.endTime.toLocaleTimeString('hu-HU') : '-',
+                elapsedSeconds: state.elapsedSeconds,
+                waitSeconds: state.waitSeconds,
+                distanceKm: state.distanceKm,
+                baseFare: state.tariffs.baseFare,
+                kmRate: state.tariffs.kmRate,
+                minRate: state.tariffs.minRate,
+                distFare: Math.round(state.distFare),
+                waitFare: Math.round(state.waitFare),
+                totalFare: state.totalFare
+            };
+
+            rideHistory.unshift(record);
+            if (rideHistory.length > 50) rideHistory.pop(); // Max 50 fuvar tárolása
+            localStorage.setItem('szeged_taxi_history', JSON.stringify(rideHistory));
+            updateHistoryCount();
+            return record;
+        }
+
+        function loadHistory() {
+            const saved = localStorage.getItem('szeged_taxi_history');
+            if (saved) {
+                try {
+                    rideHistory = JSON.parse(saved);
+                } catch (e) {
+                    rideHistory = [];
+                }
+            }
+            updateHistoryCount();
+        }
+
+        function updateHistoryCount() {
+            document.getElementById('historyCount').textContent = rideHistory.length;
+        }
+
+        function showReceiptModal(record) {
+            document.getElementById('recDate').textContent = `${record.date} ${record.endTime}`;
+            document.getElementById('recId').textContent = `#${record.id}`;
+            document.getElementById('recStartTime').textContent = record.startTime;
+            document.getElementById('recEndTime').textContent = record.endTime;
+            document.getElementById('recDuration').textContent = formatDuration(record.elapsedSeconds);
+
+            document.getElementById('recBaseFare').textContent = `${record.baseFare.toLocaleString('hu-HU')} Ft`;
+            document.getElementById('recDistFare').textContent = `${record.distFare.toLocaleString('hu-HU')} Ft`;
+            document.getElementById('recDistDetail').textContent = `${record.distanceKm.toFixed(2)} km × ${record.kmRate} Ft/km`;
+
+            const waitMins = (record.waitSeconds / 60).toFixed(1);
+            document.getElementById('recWaitFare').textContent = `${record.waitFare.toLocaleString('hu-HU')} Ft`;
+            document.getElementById('recWaitDetail').textContent = `${waitMins} perc × ${record.minRate} Ft/perc`;
+
+            document.getElementById('recTotalFare').textContent = `${record.totalFare.toLocaleString('hu-HU')} Ft`;
+
+            document.getElementById('receiptModal').classList.remove('hidden');
+        }
+
+        function closeReceiptModal() {
+            document.getElementById('receiptModal').classList.add('hidden');
+        }
+
+        // ==================== MODÁLIS ABLAKOK KEZELÉSE ====================
+        function openSettingsModal() {
+            document.getElementById('setBaseFare').value = state.tariffs.baseFare;
+            document.getElementById('setKmRate').value = state.tariffs.kmRate;
+            document.getElementById('setMinRate').value = state.tariffs.minRate;
+            document.getElementById('setSpeedThreshold').value = state.tariffs.speedThreshold;
+            document.getElementById('settingsModal').classList.remove('hidden');
+        }
+
+        function closeSettingsModal() {
+            document.getElementById('settingsModal').classList.add('hidden');
+        }
+
+        function openHistoryModal() {
+            const listEl = document.getElementById('historyList');
+            listEl.innerHTML = '';
+
+            if (rideHistory.length === 0) {
+                listEl.innerHTML = `
+                    <div class="text-center py-8 text-slate-500 text-sm">
+                        <i class="fa-solid fa-receipt text-3xl mb-2 opacity-40"></i>
+                        <p>Még nincs rögzített fuvar a naplóban.</p>
+                    </div>
+                `;
+            } else {
+                rideHistory.forEach((item, index) => {
+                    const card = document.createElement('div');
+                    card.className = 'bg-slate-950/90 border border-slate-800 rounded-xl p-3 flex items-center justify-between hover:border-slate-700 transition cursor-pointer';
+                    card.onclick = () => {
+                        closeHistoryModal();
+                        showReceiptModal(item);
+                    };
+                    card.innerHTML = `
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <span class="text-xs font-mono font-bold text-taxi-yellow">#${item.id}</span>
+                                <span class="text-xs text-slate-400">${item.date} • ${item.startTime}</span>
+                            </div>
+                            <div class="text-xs text-slate-300 mt-1">
+                                <i class="fa-solid fa-route text-sky-400 mr-1"></i>${item.distanceKm.toFixed(2)} km
+                                <span class="mx-1.5 text-slate-600">|</span>
+                                <i class="fa-regular fa-clock text-emerald-400 mr-1"></i>${formatDuration(item.elapsedSeconds)}
+                            </div>
+                        </div>
+                        <div class="text-right">
+                            <div class="font-digital font-bold text-base text-white">${item.totalFare.toLocaleString('hu-HU')} Ft</div>
+                            <div class="text-[10px] text-sky-400">Nyugta megtekintése &rarr;</div>
+                        </div>
+                    `;
+                    listEl.appendChild(card);
+                });
+            }
+
+            document.getElementById('historyModal').classList.remove('hidden');
+        }
+
+        function closeHistoryModal() {
+            document.getElementById('historyModal').classList.add('hidden');
+        }
+
+        function clearHistory() {
+            rideHistory = [];
+            localStorage.removeItem('szeged_taxi_history');
+            updateHistoryCount();
+            openHistoryModal();
+            showToast('Fuvarnapló törölve.', 'info');
+        }
+
+        // ==================== WAKE LOCK API (KÉPERNYŐ ÉBRENTARTÁSA) ====================
+        async function toggleWakeLock() {
+            if (!('wakeLock' in navigator)) {
+                showToast('A böngésződ nem támogatja a képernyő ébrentartását.', 'warning');
+                return;
+            }
+
+            const icon = document.getElementById('wakeLockIcon');
+            const text = document.getElementById('wakeLockText');
+
+            if (state.wakeLock === null) {
+                try {
+                    state.wakeLock = await navigator.wakeLock.request('screen');
+                    icon.className = 'fa-solid fa-sun text-taxi-yellow animate-pulse';
+                    text.textContent = 'Képernyő: Ébren';
+                    showToast('Képernyő ébrentartása aktív!', 'success');
+
+                    state.wakeLock.addEventListener('release', () => {
+                        state.wakeLock = null;
+                        icon.className = 'fa-solid fa-sun text-slate-400';
+                        text.textContent = 'Képernyő: Auto';
+                    });
+                } catch (err) {
+                    showToast('Nem sikerült aktiválni a képernyő ébrentartását.', 'warning');
+                }
+            } else {
+                await state.wakeLock.release();
+                state.wakeLock = null;
+                icon.className = 'fa-solid fa-sun text-slate-400';
+                text.textContent = 'Képernyő: Auto';
+                showToast('Képernyő ébrentartása kikapcsolva.', 'info');
+            }
+        }
+
+        // ==================== SEGÉDFÜGGVÉNYEK ====================
+        function formatDuration(totalSeconds) {
+            const hrs = Math.floor(totalSeconds / 3600);
+            const mins = Math.floor((totalSeconds % 3600) / 60);
+            const secs = totalSeconds % 60;
+            return [hrs, mins, secs].map(v => v.toString().padStart(2, '0')).join(':');
+        }
+
+        function formatShortDuration(totalSeconds) {
+            const mins = Math.floor(totalSeconds / 60);
+            const secs = totalSeconds % 60;
+            return [mins, secs].map(v => v.toString().padStart(2, '0')).join(':');
+        }
+
+        let toastTimeout = null;
+        function showToast(message, type = 'info') {
+            const toast = document.getElementById('toastNotification');
+            const msgEl = document.getElementById('toastMessage');
+            const iconEl = document.getElementById('toastIcon');
+
+            msgEl.textContent = message;
+            iconEl.className = 'fa-solid ';
+            if (type === 'success') iconEl.className += 'fa-circle-check text-emerald-400';
+            else if (type === 'warning') iconEl.className += 'fa-triangle-exclamation text-amber-400';
+            else iconEl.className += 'fa-circle-info text-sky-400';
+
+            toast.classList.remove('opacity-0');
+            toast.classList.add('opacity-100');
+
+            if (toastTimeout) clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                toast.classList.remove('opacity-100');
+                toast.classList.add('opacity-0');
+            }, 3200);
+        }
+    </script>
+</body>
+</html>
